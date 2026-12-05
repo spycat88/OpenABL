@@ -507,6 +507,21 @@ index a4fcba9..6dcf2d8 100644
  INT32 FdtGetPropLen (VOID *Fdt, INT32 Offset, CONST CHAR8 *Name);
  VOID FdtUpdateNodeOffsetInList (INT32 NodeOffset, INT32 DiffLen);
  INT32 FdtSetProp (VOID *Fdt, INT32 Offset, CONST CHAR8 *Name,
+diff --git a/QcomModulePkg/Library/BootLib/Board.c b/QcomModulePkg/Library/BootLib/Board.c
+index 05786ca..6e710d5 100644
+--- a/QcomModulePkg/Library/BootLib/Board.c
++++ b/QcomModulePkg/Library/BootLib/Board.c
+@@ -839,7 +839,9 @@ UINT32 BoardPlatformVersion (VOID)
+ 
+ UINT32 BoardPlatformSubType (VOID)
+ {
+-  return platform_board_info.PlatformInfo.subtype;
++  /* OpenABL: the low byte, as vendor ABLs compare it. Some XBLs set higher
++   * bits, and the full value then matches no devicetree's subtype. */
++  return platform_board_info.PlatformInfo.subtype & 0xff;
+ }
+ 
+ UINT32 BoardOEMVariantId (VOID)
 diff --git a/QcomModulePkg/Library/BootLib/BootLib.inf b/QcomModulePkg/Library/BootLib/BootLib.inf
 index 07eac0d..ec4aec1 100644
 --- a/QcomModulePkg/Library/BootLib/BootLib.inf
