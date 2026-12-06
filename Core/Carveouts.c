@@ -324,7 +324,7 @@ CarveoutsForChip (
     {"SM8250", &gCarveoutsSm8250}, {"SM8550", &gCarveoutsSm8550},
     {"SM8650", &gCarveoutsSm8650}, {"SM8750", &gCarveoutsSm8750},
     {"SM6115", &gCarveoutsSm6115}, {"SDM845", &gCarveoutsSdm845},
-    {"SDA845", &gCarveoutsSdm845}, {"CQ7790", &gCarveoutsQ7790},
+    {"SDA845", &gCarveoutsSdm845}, {"Q7790", &gCarveoutsQ7790},
   };
   OABL_TEXT Chip;
 
