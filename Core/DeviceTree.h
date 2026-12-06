@@ -50,6 +50,35 @@ DtInspect (
 VOID
 DtInfoFree (IN OUT DT_INFO *Info);
 
+// The SD card slot's card-detect pin, from the first enabled node with a
+// cd-gpios property.
+typedef enum {
+  SD_DETECT_NONE,
+  // A TLMM GPIO: Pin is its number.
+  SD_DETECT_TLMM,
+  // A PMIC GPIO (qcom,spmi-gpio): Pin counts from 1 as in the devicetree,
+  // Base is the GPIO block's address in the PMIC, and Sid the PMIC's SPMI
+  // slave id.
+  SD_DETECT_PMIC,
+} SD_DETECT_KIND;
+
+typedef struct _SD_DETECT {
+  UINT8   Kind;
+  BOOLEAN ActiveLow;
+  UINT16  Pin;
+  UINT8   Sid;
+  UINT16  Base;
+} SD_DETECT;
+
+// Finds the SD slot's card-detect pin. Fails if the blob can't be read;
+// Out->Kind is SD_DETECT_NONE when the tree has no pin this can read.
+BOOLEAN
+DtSdDetect (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Size,
+  OUT SD_DETECT  *Out
+);
+
 // Where a devicetree's blocks are, from its header.
 typedef struct _DT_LAYOUT {
   // totalsize: the tree's size, from its start.

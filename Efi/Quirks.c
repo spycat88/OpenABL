@@ -1728,30 +1728,57 @@ QuirksConnectAll (
 // sdcc_handle_is_mem_present (CMD13), sees the card is gone or reset, and
 // calls sdcc_handle_close. Issue a zero-byte ReadBlocks (SdccDxe's presence
 // check) on each removable raw BlockIo handle before QuirksSignalSdDetect so
-// a removed or swapped card's stale handle is closed first.
+// a removed or swapped card's stale handle is closed first. The buffer is a
+// page, so a driver's IoAlign check can't refuse the read first. With
+// NoMedia, a handle already marked without media is read too, in case the
+// driver kept it open. Log gets each disk and its answer.
 STATIC VOID
-SdccRefreshRemovableSlots (VOID)
+SdccRefreshRemovableSlots (
+  IN BOOLEAN  NoMedia,
+  IN LOG_SINK Log
+)
 {
-  EFI_HANDLE *Handles = NULL;
-  UINTN       Count   = LocateHandles (&gEfiBlockIoProtocolGuid, &Handles);
+  EFI_HANDLE          *Handles = NULL;
+  UINTN                Count   = 0;
+  EFI_PHYSICAL_ADDRESS Page;
 
+  if (gBS->AllocatePages (AllocateAnyPages, EfiLoaderData, 1, &Page) !=
+      EFI_SUCCESS) {
+    return;
+  }
+  Count = LocateHandles (&gEfiBlockIoProtocolGuid, &Handles);
   for (UINTN Index = 0; Index < Count; Index++) {
     EFI_BLOCK_IO_PROTOCOL *Bio = NULL;
-    UINT8                  Dummy;
+    BOOLEAN                Present;
+    EFI_STATUS             Status;
 
     if (EFI_ERROR (gBS->HandleProtocol (
           Handles[Index], &gEfiBlockIoProtocolGuid, (VOID **)&Bio
         )) ||
         !Bio || !Bio->Media || !Bio->Media->RemovableMedia ||
-        Bio->Media->LogicalPartition || !Bio->Media->MediaPresent ||
-        !Bio->ReadBlocks) {
+        Bio->Media->LogicalPartition || !Bio->ReadBlocks) {
       continue;
     }
-    Bio->ReadBlocks (Bio, Bio->Media->MediaId, 0, 0, &Dummy);
+    Present = Bio->Media->MediaPresent;
+    if (!Present && !NoMedia) {
+      continue;
+    }
+    Status =
+      Bio->ReadBlocks (Bio, Bio->Media->MediaId, 0, 0, (VOID *)(UINTN)Page);
+    LogPrint (
+      Log,
+      "sdcc: removable disk %llu (media %s, id %u, %llu blocks): presence "
+      "check %s, media now %s",
+      (UINT64)Index, Present ? "present" : "absent", Bio->Media->MediaId,
+      (UINT64)Bio->Media->LastBlock + 1,
+      StatusText (Status, (CHAR8[STATUS_TEXT_SIZE]){0}),
+      Bio->Media->MediaPresent ? "present" : "absent"
+    );
   }
   if (Handles) {
     gBS->FreePool (Handles);
   }
+  gBS->FreePages (Page, 1);
 }
 
 VOID
@@ -1760,12 +1787,59 @@ QuirksPrepareStorage (
   IN LOG_SINK Log
 )
 {
-  SdccRefreshRemovableSlots ();
+  SdccRefreshRemovableSlots (FALSE, LOG_QUIET);
   QuirksSignalSdDetect ();
   if (mSdccSite != 0) {
     SdSlotReport (mSdccSite, "prepare", Log);
   }
   QuirksConnectAll (Chip, Log);
+}
+
+UINT64
+QuirksRemovableDisks (VOID)
+{
+  EFI_HANDLE *Handles = NULL;
+  UINTN       Count   = LocateHandles (&gEfiBlockIoProtocolGuid, &Handles);
+  UINT64      Mix     = 0xcbf29ce484222325ull;
+
+  for (UINTN Index = 0; Index < Count; Index++) {
+    EFI_BLOCK_IO_PROTOCOL *Bio =
+      GetProtocol (Handles[Index], &gEfiBlockIoProtocolGuid);
+    UINT64 Parts[3];
+
+    if (!Bio || !Bio->Media || !Bio->Media->RemovableMedia ||
+        Bio->Media->LogicalPartition || !Bio->Media->MediaPresent) {
+      continue;
+    }
+    Parts[0] = (UINT64)(UINTN)Handles[Index];
+    Parts[1] = Bio->Media->MediaId;
+    Parts[2] = Bio->Media->LastBlock;
+    for (UINTN Part = 0; Part < 3; Part++) {
+      Mix = (Mix ^ Parts[Part]) * 0x100000001b3ull;
+    }
+  }
+  if (Handles) {
+    gBS->FreePool (Handles);
+  }
+  return Mix;
+}
+
+UINT64
+QuirksSdProbe (IN LOG_SINK Log)
+{
+  UINT64 Disks;
+
+  SdccRefreshRemovableSlots (TRUE, Log);
+  QuirksSignalSdDetect ();
+  if (mSdccSite != 0) {
+    SdSlotReport (mSdccSite, "probe", Log);
+  }
+  Disks = QuirksRemovableDisks ();
+  LogPrint (
+    Log, "sdcc: after detection: SD card %s",
+    SdCardPresent () ? "found" : "none"
+  );
+  return Disks;
 }
 
 UINT32

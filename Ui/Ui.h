@@ -220,8 +220,9 @@ typedef struct _LIST_STATE {
 
 typedef struct _MODEL {
   CHAR8  Name[SETTINGS_MAX_MODEL_LEN];
-  UINT16 Rotation;   // or ROTATION_NONE
-  CHAR8  Source[64]; // where the devicetree was found
+  UINT16    Rotation;   // or ROTATION_NONE
+  CHAR8     Source[64]; // where the devicetree was found
+  SD_DETECT SdDetect;
 } MODEL;
 
 // What a boot entry is. Named in the current language when drawn.
@@ -497,6 +498,13 @@ AppSetUsbStorage (
 // After USB storage stopped: back to the menu, with a toast.
 VOID
 AppOnUsbStorageStopped (IN OUT APP *A);
+
+// Shows that the SD card was put in or taken out.
+VOID
+AppOnSdCard (
+  IN OUT APP *A,
+  IN BOOLEAN  Inserted
+);
 
 // Shows why a command failed, returning to the menu from a screen that was
 // waiting for it.

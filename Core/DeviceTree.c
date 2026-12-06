@@ -547,6 +547,161 @@ DtPropAt (
   return Usable (Fdt, Size, Node) && Get (Fdt, Node, Name, Value);
 }
 
+// The card-detect pin
+
+// Deepest nesting DtSdDetect follows parents through.
+#define SD_DETECT_DEPTH 16
+
+// Whether the string list List holds String.
+STATIC BOOLEAN
+ListHas (
+  IN OABL_BYTES   List,
+  IN CONST CHAR8 *String
+)
+{
+  UINTN At = 0;
+
+  while (At < List.Len) {
+    OABL_BYTES One;
+    if (!Cstr (List.Ptr, List.Len, At, &One)) {
+      return FALSE;
+    }
+    if (BytesIs (One, String)) {
+      return TRUE;
+    }
+    At += One.Len + 1;
+  }
+  return FALSE;
+}
+
+// A node with no status, or "okay" or "ok".
+STATIC BOOLEAN
+Enabled (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Node
+)
+{
+  OABL_BYTES Status;
+
+  return !Get (Fdt, Node, "status", &Status) || ListHas (Status, "okay") ||
+         ListHas (Status, "ok");
+}
+
+// The first cell of Node's Name, which must be 4 or 8 bytes.
+STATIC BOOLEAN
+FirstCell (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Node,
+  IN CONST CHAR8 *Name,
+  OUT UINT32     *Cell
+)
+{
+  OABL_BYTES Value;
+
+  if (!Get (Fdt, Node, Name, &Value) || Value.Len < 4) {
+    return FALSE;
+  }
+  *Cell = ReadBe32 (Value.Ptr);
+  return TRUE;
+}
+
+// A TLMM: a gpio-controller whose first compatible is qcom,*-tlmm or
+// qcom,*-pinctrl.
+STATIC BOOLEAN
+IsTlmm (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Node
+)
+{
+  OABL_BYTES Compatible;
+  OABL_BYTES First;
+  OABL_BYTES Flag;
+
+  if (!Get (Fdt, Node, "gpio-controller", &Flag) ||
+      !Get (Fdt, Node, "compatible", &Compatible) ||
+      !Cstr (Compatible.Ptr, Compatible.Len, 0, &First)) {
+    return FALSE;
+  }
+  return TextStartsWith (AsStr (First), "qcom,") &&
+         (TextEndsWith (AsStr (First), "-tlmm") ||
+          TextEndsWith (AsStr (First), "-pinctrl"));
+}
+
+BOOLEAN
+DtSdDetect (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Size,
+  OUT SD_DETECT  *Out
+)
+{
+  INT32      Parents[SD_DETECT_DEPTH];
+  OABL_BYTES Cd = {0};
+  OABL_BYTES Compatible;
+  INT32      Node;
+  INT32      Depth   = 0;
+  UINT32     Phandle = 0;
+  UINT32     Pin;
+  UINT32     Flags;
+  UINT32     Cell;
+  UINT32     Sid;
+
+  *Out = (SD_DETECT){0};
+  if (!Usable (Fdt, Size, NO_NODE)) {
+    return FALSE;
+  }
+  for (Node = fdt_next_node (Fdt, -1, NULL); Node >= 0;
+       Node = fdt_next_node (Fdt, Node, NULL)) {
+    if (Get (Fdt, (UINTN)Node, "cd-gpios", &Cd) && Cd.Len == 12 &&
+        Enabled (Fdt, (UINTN)Node)) {
+      break;
+    }
+  }
+  if (Node < 0) {
+    return TRUE;
+  }
+  Phandle = ReadBe32 (Cd.Ptr);
+  Pin     = ReadBe32 (Cd.Ptr + 4);
+  Flags   = ReadBe32 (Cd.Ptr + 8);
+  for (Node = fdt_next_node (Fdt, -1, &Depth); Node >= 0 && Depth >= 0;
+       Node = fdt_next_node (Fdt, Node, &Depth)) {
+    if (Depth >= SD_DETECT_DEPTH) {
+      continue;
+    }
+    Parents[Depth] = Node;
+    if ((!FirstCell (Fdt, (UINTN)Node, "phandle", &Cell) || Cell != Phandle) &&
+        (!FirstCell (Fdt, (UINTN)Node, "linux,phandle", &Cell) ||
+         Cell != Phandle)) {
+      continue;
+    }
+    if (Get (Fdt, (UINTN)Node, "compatible", &Compatible) &&
+        ListHas (Compatible, "qcom,spmi-gpio")) {
+      // The GPIO block's reg is its address; the PMIC's first reg cell is
+      // its slave id.
+      if (Depth < 2 || Pin == 0 || Pin > 0xff ||
+          !FirstCell (Fdt, (UINTN)Node, "reg", &Cell) || Cell > 0xffff ||
+          !FirstCell (Fdt, (UINTN)Parents[Depth - 1], "reg", &Sid) ||
+          Sid > 0xf) {
+        return TRUE;
+      }
+      *Out = (SD_DETECT){
+        .Kind      = SD_DETECT_PMIC,
+        .ActiveLow = (Flags & 1) != 0,
+        .Pin       = (UINT16)Pin,
+        .Sid       = (UINT8)Sid,
+        .Base      = (UINT16)Cell,
+      };
+    } else if (IsTlmm (Fdt, (UINTN)Node) && Pin <= 0x3ff) {
+      *Out = (SD_DETECT){
+        .Kind      = SD_DETECT_TLMM,
+        .ActiveLow = (Flags & 1) != 0,
+        .Pin       = (UINT16)Pin,
+      };
+    }
+    return TRUE;
+  }
+  return TRUE;
+}
+
 DT_ERROR
 DtAddSubnode (
   IN OUT UINT8   *Fdt,

@@ -174,13 +174,13 @@ SampleInfo (OUT DEVICE_INFO *Info)
 }
 
 STATIC CONST MODEL mModels[] = {
-  {"Retroid Pocket 5", 270, "SD card \\dtbs"},
-  {"Retroid Pocket Mini", 90, "SD card \\dtbs"},
-  {"Retroid Pocket Mini V2", 90, "SD card \\dtbs"},
-  {"Retroid Pocket Flip 2", 270, "SD card \\dtbs"},
-  {"AYN Thor Lite", 90, "SD card \\dtbs"},
-  {"MANGMI Pocket Max", 270, "SD card \\dtbs"},
-  {"Mangmi Air Y Pro", ROTATION_NONE, "SD card \\dtbs"},
+  {"Retroid Pocket 5", 270, "SD card \\dtbs", {0}},
+  {"Retroid Pocket Mini", 90, "SD card \\dtbs", {0}},
+  {"Retroid Pocket Mini V2", 90, "SD card \\dtbs", {0}},
+  {"Retroid Pocket Flip 2", 270, "SD card \\dtbs", {0}},
+  {"AYN Thor Lite", 90, "SD card \\dtbs", {0}},
+  {"MANGMI Pocket Max", 270, "SD card \\dtbs", {0}},
+  {"Mangmi Air Y Pro", ROTATION_NONE, "SD card \\dtbs", {0}},
 };
 
 STATIC UINTN

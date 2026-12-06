@@ -18,6 +18,7 @@
 #include "Base/OablBase.h"
 
 #include "Base/Buffer.h"
+#include "Core/DeviceTree.h"
 #include "Ui/Lang/Languages.h"
 
 typedef enum { BOOT_MODE_LINUX, BOOT_MODE_ANDROID } BOOT_MODE;
@@ -85,6 +86,12 @@ typedef struct _SETTINGS {
   // ModelRotation was looked up for Model, even if it is ROTATION_NONE.
   // Until it is, the menu looks it up again at each start.
   BOOLEAN ModelRotationKnown;
+  // The SD slot's card-detect pin in Model's devicetree, kind
+  // SD_DETECT_NONE if it has none. ModelSdDetectKnown once it was looked
+  // up for Model; it is stored only with ModelRotationKnown, whose model
+  // it shares.
+  SD_DETECT ModelSdDetect;
+  BOOLEAN   ModelSdDetectKnown;
   // Draw OpenABL's boot splash (the card's /logo/ pictures, or the
   // wordmark). Off keeps the manufacturer's logo up.
   BOOLEAN CustomLogo;
@@ -125,6 +132,7 @@ typedef struct _SETTINGS {
 #define SETTINGS_KEY_MODEL              "DeviceModel"
 #define SETTINGS_KEY_MODEL_ROTATION     "DeviceModelRotation"
 #define SETTINGS_KEY_MODEL_ROTATION_FOR "DeviceModelRotationFor"
+#define SETTINGS_KEY_MODEL_SD_DETECT    "DeviceModelSdDetect"
 #define SETTINGS_KEY_CUSTOM_LOGO        "CustomLogo"
 #define SETTINGS_KEY_LANGUAGE           "MenuLanguage"
 #define SETTINGS_KEY_DEVELOPER_OPTIONS  "DeveloperOptions"

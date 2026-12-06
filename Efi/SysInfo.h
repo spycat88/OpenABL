@@ -34,6 +34,10 @@ SysInfoStorage (VOID);
 CHAR8 *
 SysInfoSdCard (VOID);
 
+// Whether a removable disk (the SD card, or a USB drive) has media.
+BOOLEAN
+SysInfoSdCardPresent (VOID);
+
 // Returns the byte counts behind SysInfoRam, SysInfoStorage and
 // SysInfoSdCard.
 VOID

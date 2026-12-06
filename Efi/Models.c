@@ -107,14 +107,16 @@ AddModels (
         !(DtPropAt (Blob, Dtbs.Items[Index].Size, 0, "compatible", &List) &&
           SocMatches (Soc, List))) {
       (*Others)++;
-    } else if (!IsKnown (Found, TextOf (Info.Model)) &&
-               VecPush (
-                 Found, (SCANNED_MODEL){Info.Model, Info.HasPanelRotation,
-                                        Info.PanelRotation}
-               )) {
-      // Found owns the name now.
-      Info.Model = NULL;
-      Added++;
+    } else if (!IsKnown (Found, TextOf (Info.Model))) {
+      SCANNED_MODEL Model = {
+        Info.Model, Info.HasPanelRotation, Info.PanelRotation, {0}};
+
+      DtSdDetect (Blob, Dtbs.Items[Index].Size, &Model.SdDetect);
+      if (VecPush (Found, Model)) {
+        // Found owns the name now.
+        Info.Model = NULL;
+        Added++;
+      }
     }
     DtInfoFree (&Info);
   }

@@ -24,6 +24,7 @@
 #include "Efi/NestedDisk.h"
 #include "Efi/Qcom.h"
 #include "Efi/Quirks.h"
+#include "Efi/SdDetect.h"
 #include "Efi/SysInfo.h"
 #include "Efi/Uninstall.h"
 #include "Efi/UsbHost.h"
@@ -115,6 +116,21 @@ typedef struct _MENU_STATE {
   UINT64 RestartAt;
   // When to next ask fastboot whether it wrote a partition, in ms.
   UINT64 RefreshAt;
+  // Fastboot was downloading or writing at the last ask.
+  BOOLEAN FastbootBusy;
+  // The removable disks the menu last showed (QuirksRemovableDisks).
+  UINT64 SdDisks;
+  // The model's card-detect pin, and whether the menu watches it.
+  // SdPinShown is the level the menu last looked for cards at, SdPinLevel
+  // the last read, which has held since SdPinSince.
+  SD_DETECT SdPin;
+  BOOLEAN   SdPinOn;
+  BOOLEAN   SdPinShown;
+  BOOLEAN   SdPinLevel;
+  UINT64    SdPinSince;
+  // Looks left after a card put in wasn't found, and when the next is due.
+  UINT8  SdRetries;
+  UINT64 SdRetryAt;
   // Why the last Start Linux didn't boot (MENU_START_RESULT_*).
   UINT8 CameBack;
   // Boot entries before a boot: a pick boots in this boot, with no
@@ -340,11 +356,12 @@ RotationOfModel (IN CONST SCANNED_MODEL *Model OPTIONAL)
   return Model && Model->HasRotation ? Model->Rotation : ROTATION_NONE;
 }
 
-// Looks up the selected model's panel rotation the first time the menu runs
-// with it, so Auto is right from the first screen. The portrait panel guess
-// suits only some devices. The result is saved even when the devicetree has
-// none, so this only repeats if the scan failed (USB boot source) or didn't
-// find the model.
+// Looks up the selected model's panel rotation and SD card-detect pin the
+// first time the menu runs with it, so Auto is right from the first screen
+// and the menu can watch the slot. The portrait panel guess suits only some
+// devices. The result is saved even when the devicetree has neither, so
+// this only repeats if the scan failed (USB boot source) or didn't find the
+// model.
 STATIC VOID
 LearnModelRotation (IN OUT MENU_STATE *M)
 {
@@ -354,7 +371,8 @@ LearnModelRotation (IN OUT MENU_STATE *M)
   EFI_STATUS           Status;
   CHAR8                Text[8];
 
-  if (!M->Stored.Model[0] || M->Stored.ModelRotationKnown) {
+  if (!M->Stored.Model[0] ||
+      (M->Stored.ModelRotationKnown && M->Stored.ModelSdDetectKnown)) {
     return;
   }
   Status = FindModels (M, FALSE, &Found);
@@ -374,13 +392,18 @@ LearnModelRotation (IN OUT MENU_STATE *M)
   Want                    = M->Stored;
   Want.ModelRotation      = RotationOfModel (Model);
   Want.ModelRotationKnown = TRUE;
+  Want.ModelSdDetect      = Model->SdDetect;
+  Want.ModelSdDetectKnown = TRUE;
   if (Want.ModelRotation == ROTATION_NONE) {
     AsciiStrCopy (Text, sizeof (Text), "none");
   } else {
     AsciiStrFromU64 (Text, sizeof (Text), Want.ModelRotation);
   }
   Save (M, &Want);
-  MenuLog ("panel rotation of %s: %s", M->Stored.Model, Text);
+  MenuLog (
+    "panel rotation of %s: %s; SD card-detect: kind %u pin %u", M->Stored.Model,
+    Text, Want.ModelSdDetect.Kind, Want.ModelSdDetect.Pin
+  );
   ModelsFree (&Found);
 }
 
@@ -403,8 +426,18 @@ ClearPanelTurnForModel (IN OUT APP *A)
   }
 }
 
+STATIC BOOLEAN
+SdDetectEq (
+  IN CONST SD_DETECT *A,
+  IN CONST SD_DETECT *B
+)
+{
+  return A->Kind == B->Kind && A->ActiveLow == B->ActiveLow &&
+         A->Pin == B->Pin && A->Sid == B->Sid && A->Base == B->Base;
+}
+
 // Builds the model list for the UI, and saves the selected model's rotation
-// for the next start. Caller frees *Out.
+// and card-detect pin for the next start. Caller frees *Out.
 STATIC EFI_STATUS
 Scan (
   IN OUT MENU_STATE *M,
@@ -420,11 +453,16 @@ Scan (
     return Status;
   }
   Selected = M->Stored.Model[0] ? ModelNamed (&Found, M->Stored.Model) : NULL;
-  if (Selected && (!M->Stored.ModelRotationKnown ||
-                   M->Stored.ModelRotation != RotationOfModel (Selected))) {
+  if (Selected &&
+      (!M->Stored.ModelRotationKnown ||
+       M->Stored.ModelRotation != RotationOfModel (Selected) ||
+       !M->Stored.ModelSdDetectKnown ||
+       !SdDetectEq (&M->Stored.ModelSdDetect, &Selected->SdDetect))) {
     SETTINGS Want           = M->Stored;
     Want.ModelRotation      = RotationOfModel (Selected);
     Want.ModelRotationKnown = TRUE;
+    Want.ModelSdDetect      = Selected->SdDetect;
+    Want.ModelSdDetectKnown = TRUE;
     Save (M, &Want);
   }
   *Count = Found.Count;
@@ -434,6 +472,7 @@ Scan (
       (*Out)[Index].Name, sizeof (*Out)[Index].Name, Found.Items[Index].Name
     );
     (*Out)[Index].Rotation = RotationOfModel (&Found.Items[Index]);
+    (*Out)[Index].SdDetect = Found.Items[Index].SdDetect;
     AsciiStrCopy (
       (*Out)[Index].Source, sizeof (*Out)[Index].Source, gStrings->SrcAblScan
     );
@@ -941,8 +980,11 @@ Relook (IN OUT MENU_STATE *M)
 STATIC VOID
 RefreshFlashed (IN OUT MENU_STATE *M)
 {
-  if (MenuHostAction (&M->Host, OPENABL_MENU_ACTION_REFRESH_FLASHED) !=
-      EFI_SUCCESS) {
+  EFI_STATUS Status =
+    MenuHostAction (&M->Host, OPENABL_MENU_ACTION_REFRESH_FLASHED);
+
+  M->FastbootBusy = Status == EFI_NOT_READY;
+  if (Status != EFI_SUCCESS) {
     return;
   }
   MenuLog ("fastboot wrote to storage: looking for Linux again");
@@ -1036,6 +1078,146 @@ UsbStorageOff (IN OUT MENU_STATE *M)
   // The card may have been taken out meanwhile.
   UsbStorageLook (M);
   Relook (M);
+}
+
+// SD card
+
+// How long the card-detect pin must hold a new level before the menu looks,
+// so a card still going in is looked for once it is in.
+#define SD_PIN_SETTLE_MS 300
+// A card put in can take a moment to answer detection, so the menu looks
+// again this many times, the first after SD_RETRY_MS, each wait doubling.
+#define SD_RETRIES  3
+#define SD_RETRY_MS 500
+
+// Looks for an SD card put in, taken out or swapped since the last look.
+// On a change, connects the card's filesystems and refills Boot entries,
+// the SD card row of the info card and what USB storage can share, and
+// returns TRUE.
+STATIC BOOLEAN
+RefreshSdCard (IN OUT MENU_STATE *M)
+{
+  UINT64 Start = ClockNowMs ();
+  UINT64 Disks = QuirksSdProbe (gMenuEfiLog);
+  UINT64 Took  = ClockNowMs () - Start;
+
+  if (Disks == M->SdDisks) {
+    MenuLog ("SD card: no change found (%llu ms)", Took);
+    return FALSE;
+  }
+  M->SdDisks = Disks;
+  MenuLog ("SD card: changed (%llu ms); looking again", Took);
+  QuirksConnectAll (QuirksChipId (), gMenuEfiLog);
+  Take (mApp.Info.SdCard, sizeof (mApp.Info.SdCard), SysInfoSdCard ());
+  UsbStorageLook (M);
+  AppSetCaps (&mApp, &M->Caps);
+  FillEntries (M, &mApp);
+  // FillEntries can find and connect a card the look above missed.
+  M->SdDisks = QuirksRemovableDisks ();
+  return TRUE;
+}
+
+// Starts watching the model's card-detect pin, if its devicetree named one.
+// The pin must agree with the card the menu found, so a pin read wrong
+// (another pin, or another polarity) isn't watched.
+STATIC VOID
+SdPinStart (IN OUT MENU_STATE *M)
+{
+  BOOLEAN Present;
+  BOOLEAN Card;
+
+  M->SdPin =
+    M->Stored.ModelSdDetectKnown ? M->Stored.ModelSdDetect : (SD_DETECT){0};
+  M->SdPinOn = FALSE;
+  if (M->SdPin.Kind == SD_DETECT_NONE) {
+    return;
+  }
+  if (!SdDetectSetUp (&M->SdPin, gMenuEfiLog) ||
+      !SdDetectRead (&M->SdPin, &Present)) {
+    MenuLog (
+      "SD card-detect: kind %u pin %u can't be set up or read; not watching "
+      "it",
+      M->SdPin.Kind, M->SdPin.Pin
+    );
+    return;
+  }
+  Card = SysInfoSdCardPresent ();
+  if (Present != Card) {
+    MenuLog (
+      "SD card-detect: kind %u pin %u says %s but %s found; not watching it",
+      M->SdPin.Kind, M->SdPin.Pin, Present ? "a card" : "none",
+      Card ? "one was" : "none was"
+    );
+    return;
+  }
+  M->SdPinOn    = TRUE;
+  M->SdPinShown = Present;
+  M->SdPinLevel = Present;
+  M->SdPinSince = ClockNowMs ();
+  MenuLog (
+    "SD card-detect: kind %u pin %u, card %s", M->SdPin.Kind, M->SdPin.Pin,
+    Present ? "in" : "out"
+  );
+}
+
+// Reads the card-detect pin. Returns TRUE once it has held a level other
+// than the one last looked at for SD_PIN_SETTLE_MS. A failed read stops the
+// watch.
+STATIC BOOLEAN
+SdPinChanged (IN OUT MENU_STATE *M)
+{
+  BOOLEAN Present;
+  UINT64  Now = ClockNowMs ();
+
+  if (!SdDetectRead (&M->SdPin, &Present)) {
+    MenuLog ("SD card-detect: a read failed; not watching it");
+    M->SdPinOn = FALSE;
+    return FALSE;
+  }
+  if (Present != M->SdPinLevel) {
+    M->SdPinLevel = Present;
+    M->SdPinSince = Now;
+  }
+  return M->SdPinLevel != M->SdPinShown &&
+         Now - M->SdPinSince >= SD_PIN_SETTLE_MS;
+}
+
+// Looks for an SD card put in or taken out when the card-detect pin
+// changes, and again a few times after a card put in isn't found.
+STATIC VOID
+WatchSdCard (IN OUT MENU_STATE *M)
+{
+  SD_DETECT Want =
+    M->Stored.ModelSdDetectKnown ? M->Stored.ModelSdDetect : (SD_DETECT){0};
+
+  // A model picked in this run can name another pin.
+  if (!SdDetectEq (&Want, &M->SdPin)) {
+    SdPinStart (M);
+  }
+  if (!M->SdPinOn) {
+    return;
+  }
+  if (SdPinChanged (M)) {
+    M->SdPinShown = M->SdPinLevel;
+    MenuLog ("SD card-detect: card %s", M->SdPinLevel ? "put in" : "taken out");
+    M->SdRetries = 0;
+    if (!RefreshSdCard (M) && M->SdPinLevel) {
+      M->SdRetries = SD_RETRIES;
+      M->SdRetryAt = ClockNowMs () + SD_RETRY_MS;
+    }
+    AppOnSdCard (&mApp, M->SdPinLevel);
+    return;
+  }
+  if (M->SdRetries && M->SdPinShown && ClockNowMs () >= M->SdRetryAt) {
+    M->SdRetries--;
+    MenuLog ("SD card: looking again for the card put in");
+    if (RefreshSdCard (M)) {
+      M->SdRetries = 0;
+    } else {
+      M->SdRetryAt =
+        ClockNowMs () + (SD_RETRY_MS << (SD_RETRIES - M->SdRetries));
+    }
+  }
 }
 
 // Drops boot, restart bootloader and power off while fastboot is busy, in
@@ -1480,6 +1662,9 @@ RunMenu (
   InputKeysHeldAtStart (&Keys, ClockNowMs ());
   ViewRotate (Rotation);
   mApp.Dirty = TRUE;
+  // The disks Boot entries and the info card were filled from.
+  M.SdDisks = QuirksRemovableDisks ();
+  SdPinStart (&M);
 
   for (;;) {
     UINT64       Now = ClockNowMs ();
@@ -1541,6 +1726,12 @@ RunMenu (
         ClockNowMs () >= M.RefreshAt) {
       M.RefreshAt = ClockNowMs () + REFRESH_FLASHED_MS;
       RefreshFlashed (&M);
+    }
+    // Not while the computer may be using the card over USB storage, nor
+    // while fastboot writes.
+    if (!M.RestartAt && !UsbStorageActive () &&
+        !(gFastbootUp && M.FastbootBusy)) {
+      WatchSdCard (&M);
     }
     // Give idle time to fastboot, or to USB storage in its place. The ABL
     // serves one USB event per poll, and a download needs polls back to

@@ -431,6 +431,17 @@ AppOnUsbStorageStopped (IN OUT APP *A)
 }
 
 VOID
+AppOnSdCard (
+  IN OUT APP *A,
+  IN BOOLEAN  Inserted
+)
+{
+  ShowToast (
+    A, Inserted ? gStrings->ToastSdInserted : gStrings->ToastSdRemoved
+  );
+}
+
+VOID
 AppOnFailed (
   IN OUT APP     *A,
   IN CONST CHAR8 *Message
@@ -1111,6 +1122,8 @@ ModelsInput (
       A->Settings.Model[0]           = 0;
       A->Settings.ModelRotation      = ROTATION_NONE;
       A->Settings.ModelRotationKnown = FALSE;
+      A->Settings.ModelSdDetect      = (SD_DETECT){0};
+      A->Settings.ModelSdDetectKnown = FALSE;
       LeaveModels (A);
       ShowToast (A, gStrings->ToastFirmwareDt);
       return Command (COMMAND_SAVE_SETTINGS, 0);
@@ -1123,6 +1136,8 @@ ModelsInput (
       AsciiStrCopy (A->Settings.Model, sizeof (A->Settings.Model), Model->Name);
       A->Settings.ModelRotation      = Model->Rotation;
       A->Settings.ModelRotationKnown = TRUE;
+      A->Settings.ModelSdDetect      = Model->SdDetect;
+      A->Settings.ModelSdDetectKnown = TRUE;
       LeaveModels (A);
       LangFill (Message, sizeof (Message), gStrings->ToastModelSet, &Arg, 1);
       ShowToast (A, Message);

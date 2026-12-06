@@ -463,6 +463,9 @@ typedef enum {
   // ModelRotation: Le16, ROTATION_NONE or degrees clockwise. It counts
   // only for the model it was looked up for.
   FORMAT_MODEL_ROTATION,
+  // ModelSdDetect: Kind, ActiveLow, Pin Le16, Sid, Base Le16.
+  // It counts only with ModelRotation, for the same model.
+  FORMAT_MODEL_SD_DETECT,
   // Language: its Symbol from LANG_LIST.
   FORMAT_LANGUAGE,
 } STORED_FORMAT;
@@ -493,6 +496,7 @@ STATIC CONST STORED_SETTING mStoredSettings[] = {
   OTHER_SETTING (MODEL, FORMAT_MODEL),
   OTHER_SETTING (MODEL_ROTATION_FOR, FORMAT_MODEL_ROTATION_FOR),
   OTHER_SETTING (MODEL_ROTATION, FORMAT_MODEL_ROTATION),
+  OTHER_SETTING (MODEL_SD_DETECT, FORMAT_MODEL_SD_DETECT),
   BYTE_SETTING (CUSTOM_LOGO, CustomLogo, 1),
   OTHER_SETTING (LANGUAGE, FORMAT_LANGUAGE),
   BYTE_SETTING (DEVELOPER_OPTIONS, DeveloperOptions, 1),
@@ -600,6 +604,18 @@ EncodeSetting (
   case FORMAT_MODEL_ROTATION:
     SetValueLe16 (Value, Settings->ModelRotation);
     break;
+  case FORMAT_MODEL_SD_DETECT:
+    Value->Len = 0;
+    if (Settings->ModelRotationKnown && Settings->ModelSdDetectKnown) {
+      CONST SD_DETECT *Sd = &Settings->ModelSdDetect;
+      Value->Bytes[0]     = Sd->Kind;
+      Value->Bytes[1]     = Sd->ActiveLow ? 1 : 0;
+      WriteLe16 (Value->Bytes + 2, Sd->Pin);
+      Value->Bytes[4] = Sd->Sid;
+      WriteLe16 (Value->Bytes + 5, Sd->Base);
+      Value->Len = 7;
+    }
+    break;
   case FORMAT_LANGUAGE:
     // An unknown language is stored as English.
     Symbol = mLanguageSymbols[Settings->Language < SETTINGS_LANGUAGES
@@ -655,6 +671,18 @@ DecodeSetting (
                                   : Word % 360;
     }
     break;
+  case FORMAT_MODEL_SD_DETECT:
+    if (Settings->ModelRotationKnown && Stored->Len == 7 &&
+        Stored->Ptr[0] <= SD_DETECT_PMIC && Stored->Ptr[1] <= 1) {
+      SD_DETECT *Sd                = &Settings->ModelSdDetect;
+      Sd->Kind                     = Stored->Ptr[0];
+      Sd->ActiveLow                = Stored->Ptr[1];
+      Sd->Pin                      = ReadLe16 (Stored->Ptr + 2);
+      Sd->Sid                      = Stored->Ptr[4];
+      Sd->Base                     = ReadLe16 (Stored->Ptr + 5);
+      Settings->ModelSdDetectKnown = TRUE;
+    }
+    break;
   case FORMAT_LANGUAGE:
     Language = SettingsLanguageFromSymbol (Stored->Ptr, Stored->Len);
     if (Language < SETTINGS_LANGUAGES) {
@@ -696,6 +724,17 @@ FormatStoredValue (
   case FORMAT_ROTATION:
   case FORMAT_MODEL_ROTATION:
     SPrint (Out, OutSize, "%u", ReadLe16 (Value->Bytes));
+    break;
+  case FORMAT_MODEL_SD_DETECT:
+    if (Value->Len == 7) {
+      SPrint (
+        Out, OutSize, "kind %u pin %u%s sid %u base 0x%x", Value->Bytes[0],
+        ReadLe16 (Value->Bytes + 2), Value->Bytes[1] ? " active low" : "",
+        Value->Bytes[4], ReadLe16 (Value->Bytes + 5)
+      );
+    } else {
+      SPrint (Out, OutSize, "%llu bytes", (UINT64)Value->Len);
+    }
     break;
   default:
     Text = Utf8Lossy (Value->Bytes, Value->Len);

@@ -70,6 +70,8 @@ typedef struct _LANG_STRINGS {
   CONST CHAR8 *ToastAndroidInAbl;
   CONST CHAR8 *ToastFirmwareDt;
   CONST CHAR8 *ToastModelSet;
+  CONST CHAR8 *ToastSdInserted;
+  CONST CHAR8 *ToastSdRemoved;
   CONST CHAR8 *LookingOn;
   CONST CHAR8 *SrcFirstDrive;
   CONST CHAR8 *SrcInternal;

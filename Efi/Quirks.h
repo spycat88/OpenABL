@@ -84,6 +84,20 @@ QuirksPrepareStorage (
   IN LOG_SINK Log
 );
 
+// Mixes the raw removable disks that have media into one value: their
+// handles, media ids and sizes. A card put in, taken out or swapped changes
+// it.
+UINT64
+QuirksRemovableDisks (VOID);
+
+// Lets SdccDxe notice a removed or swapped SD card and detect a new one,
+// without connecting anything, then returns QuirksRemovableDisks. A caller
+// comparing it with an earlier value can tell a card was put in or taken
+// out, and then call QuirksConnectAll. Logs each removable disk's presence
+// check and what detection found.
+UINT64
+QuirksSdProbe (IN LOG_SINK Log);
+
 // Returns ChipInfo's chip id, or 0 if it can't be read.
 UINT32
 QuirksChipId (VOID);

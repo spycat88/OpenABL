@@ -138,6 +138,12 @@ SysInfoSdCard (VOID)
   return Bytes > 0 ? SysInfoCardSize (Bytes) : NULL;
 }
 
+BOOLEAN
+SysInfoSdCardPresent (VOID)
+{
+  return Disks (TRUE) > 0;
+}
+
 VOID
 SysInfoRawSizes (
   OUT UINT64 *Ram,
