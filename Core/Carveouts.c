@@ -220,6 +220,7 @@ STATIC CONST CARVEOUTS_REGION mQ7790[] = {
   {0x81c00000, 0x00060000}, // aop-image@81c00000
   {0x81c60000, 0x00020000}, // aop-cmd-db@81c60000
   {0x81c80000, 0x00074000}, // aop-tme-uefi-merged@81c80000
+  {0x81cf4000, 0x00001000}, // chipinfo@81cf4000
   {0x81d00000, 0x00200000}, // smem@81d00000
   {0x82200000, 0x00180000}, // cpucp-scandump@82200000
   {0x82380000, 0x00020000}, // adsp-mhi@82380000
@@ -250,6 +251,7 @@ STATIC CONST CARVEOUTS_REGION mQ7790[] = {
   {0xd8000000, 0x00600000}, // tz-merged@d8000000
   {0xf3800000, 0x04400000}, // trust-ui-vm@f3800000
   {0xf7c00000, 0x04c00000}, // oem-vm@f7c00000
+  // splash_region@fc800000 (XBL Display Reserved) excluded
   {0xff800000, 0x00180000}, // llcc-lpi@ff800000
 };
 
