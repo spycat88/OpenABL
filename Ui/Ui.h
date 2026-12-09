@@ -269,6 +269,8 @@ typedef struct _APP {
   // The panel's size in pixels, before any rotation.
   UINT32 PhysicalW, PhysicalH;
   UINT16 FirmwareRotation;
+  // A portrait panel turns upright by 90 degrees, not 270, without a model.
+  BOOLEAN PanelFlipped;
 
   SCREEN     Screen;
   CONFIRM    Confirm;
@@ -514,8 +516,9 @@ AppNotify (
 );
 
 // Returns the rotation to present with, in degrees clockwise. With Auto and
-// no model, a portrait framebuffer gets 270. Handhelds usually mount
-// portrait panels sideways, and 270 is the common case (Pocket Max, RP5).
+// no model, a portrait framebuffer gets 270 (90 with PanelFlipped).
+// Handhelds usually mount portrait panels sideways, and 270 is the common
+// case (Pocket Max, RP5).
 UINT16
 AppDesiredRotation (IN CONST APP *A);
 

@@ -107,6 +107,12 @@ QcomCardsFree (IN OUT QCOM_CARDS *Cards);
 CHAR8 *
 QcomDisplayPanelConfig (VOID);
 
+// TRUE for a portrait panel mounted the other way round from most, so it
+// turns upright by 90 degrees rather than 270, going by the panel XBL
+// detected.
+BOOLEAN
+QcomPanelFlipped (VOID);
+
 // DRAM banks as (base, available length).
 typedef struct _QCOM_BANKS OABL_VEC (CARVEOUTS_REGION) QCOM_BANKS;
 

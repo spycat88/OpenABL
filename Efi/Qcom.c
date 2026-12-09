@@ -287,6 +287,21 @@ QcomDisplayPanelConfig (VOID)
 }
 
 BOOLEAN
+QcomPanelFlipped (VOID)
+{
+  CHAR8  *Config = QcomDisplayPanelConfig ();
+  BOOLEAN Flipped;
+
+  // AYN Odin (M0): its devicetree panel has rotation = <90>, where the
+  // Odin M2's has <270>.
+  Flipped = Config && TextContains (TextOf (Config), "innolux_td4328_1080p");
+  if (Config) {
+    FreePool (Config);
+  }
+  return Flipped;
+}
+
+BOOLEAN
 QcomRamBanks (OUT QCOM_BANKS *Out)
 {
   EFI_RAMPARTITION_PROTOCOL *RamPartition =
