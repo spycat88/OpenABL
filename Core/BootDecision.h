@@ -32,6 +32,8 @@ typedef struct _BOOT_DECISION_START {
   BOOLEAN Fastboot;
   // Set by Volume Up, the reboot reason or the misc partition.
   BOOLEAN Recovery;
+  // Set by the reboot reason (reboot android): one Android boot.
+  BOOLEAN Android;
 } BOOT_DECISION_START;
 
 // Returns TRUE for a fastboot boot: Qualcomm's flag, or Delete held.

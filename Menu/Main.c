@@ -922,6 +922,16 @@ RunBoot (
   }
   LinuxAfterRecovery (Host, State, Charger);
   Alt = State->AltVolumeBoot;
+  // reboot android: Android once, in either boot mode. A held Volume Up's
+  // alternate boot still wins.
+  if (Start.Android) {
+    if (Alt) {
+      MenuLog ("Android once: skipped for the Volume Up boot");
+    } else {
+      MenuLog ("Android once: asked for by the OS");
+      State->StartAndroid = TRUE;
+    }
+  }
   if ((State->StartAndroid || Charger) && !Alt) {
     BOOLEAN Recovery = BootDecisionRecovery (
       &Start, State->Settings.BootMode == BOOT_MODE_ANDROID

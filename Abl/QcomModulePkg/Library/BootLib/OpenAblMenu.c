@@ -29,6 +29,7 @@
 #include <Library/VerifiedBoot.h>
 #include <FastbootLib/FastbootCmds.h>
 #include <FastbootLib/FastbootMain.h>
+#include <Protocol/EFIResetReason.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/OpenAblAblLib.h>
@@ -57,6 +58,14 @@ STATIC BOOLEAN  mNativeKeymaster;
 /* Qualcomm's code reads these later, for the A/B retry count. */
 STATIC BOOLEAN  *mFastboot;
 STATIC BOOLEAN  *mRecovery;
+/* The OS asked for one Android boot (reboot android). */
+STATIC BOOLEAN  mAndroidReason;
+
+/* Reboot reason for reboot android: the first OEM value, set by the
+ * device tree's reboot-mode as mode-android. Qualcomm's code passes OEM
+ * values through and LinuxLoader treats it as a normal boot.
+ */
+#define OPENABL_ANDROID_REASON OEM_RESET_MIN
 
 #if HIBERNATION_SUPPORT_NO_AES
 VOID BootIntoHibernationImage (BootInfo *Info,
@@ -393,7 +402,8 @@ OpenAblMenuMain (IN CONST BootInfo *Info, IN OUT BOOLEAN *Fastboot,
   }
   mInfo = *Info;
   mEntry = (*Fastboot ? OPENABL_MENU_ENTRY_FASTBOOT : 0) |
-           (*Recovery ? OPENABL_MENU_ENTRY_RECOVERY : 0);
+           (*Recovery ? OPENABL_MENU_ENTRY_RECOVERY : 0) |
+           (mAndroidReason ? OPENABL_MENU_ENTRY_ANDROID : 0);
   mFastboot = Fastboot;
   mRecovery = Recovery;
   mKey = (UINT16)Key;
@@ -404,11 +414,34 @@ OpenAblMenuMain (IN CONST BootInfo *Info, IN OUT BOOLEAN *Fastboot,
   return Status;
 }
 
+/* Reads the reboot reason before LinuxLoader reads and clears it, for the
+ * one LinuxLoader doesn't know: reboot android.
+ */
+STATIC VOID
+ReadAndroidReason (VOID)
+{
+  EFI_RESETREASON_PROTOCOL *ResetReason;
+  UINT32                    Reason = NORMAL_MODE;
+
+  if (gBS->LocateProtocol (&gEfiResetReasonProtocolGuid, NULL,
+                           (VOID **)&ResetReason) != EFI_SUCCESS ||
+      ResetReason->GetResetReason (ResetReason, &Reason, NULL, NULL) !=
+          EFI_SUCCESS) {
+    return;
+  }
+  mAndroidReason = Reason == OPENABL_ANDROID_REASON;
+  if (mAndroidReason) {
+    DEBUG ((EFI_D_ERROR, "OpenAblMenu: reboot reason: Android\n"));
+  }
+}
+
 VOID
 OpenAblMenuEarly (VOID)
 {
   OPENABL_STORAGE_PROTOCOL *Storage;
   EFI_STATUS                Status;
+
+  ReadAndroidReason ();
 
   Status = gBS->InstallProtocolInterface (&mHostHandle, &mOpenAblAblLibGuid,
                                           EFI_NATIVE_INTERFACE, &mAblLib);

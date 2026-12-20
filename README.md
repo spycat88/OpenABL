@@ -143,6 +143,11 @@ timeouts apply, and `LoaderConfigTimeoutOneShot` is left for it.
 with Qualcomm's ABL, including verified boot and recovery. A restart into
 recovery (*Recovery mode*, `fastboot reboot recovery`, or `reboot recovery`
 from an OS) boots Android recovery in either boot mode.
+`reboot android` from an OS (reboot reason 0x20, the first OEM value)
+boots Android once in either boot mode, unless Volume Up's *Linux
+(external)* boot is held; the next boot follows the boot mode again. On
+Linux the device tree's `reboot-mode` needs `mode-android = <0x20>`, and
+systemd passes it with `systemctl reboot --reboot-argument=android`.
 
 ## Building
 
