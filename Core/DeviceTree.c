@@ -667,6 +667,106 @@ PushCells (
   return 8;
 }
 
+// /reserved-memory, and how many cells its reg entries use.
+typedef struct _RESERVED_MEMORY {
+  UINTN  Node;
+  UINT32 AddressCells, SizeCells;
+} RESERVED_MEMORY;
+
+// Finds /reserved-memory, creating it if needed.
+STATIC DT_ERROR
+ReservedMemory (
+  IN OUT UINT8        *Fdt,
+  OUT RESERVED_MEMORY *Out
+)
+{
+  UINTN    Root;
+  DT_ERROR Status;
+  UINT8    Buffer[4];
+
+  *Out = (RESERVED_MEMORY){.AddressCells = 2, .SizeCells = 1};
+  if (!AtPath (Fdt, "/", &Root)) {
+    return DT_BAD_BLOB;
+  }
+  CellsOf (Fdt, Root, "#address-cells", &Out->AddressCells);
+  CellsOf (Fdt, Root, "#size-cells", &Out->SizeCells);
+  if (!AtPath (Fdt, "/reserved-memory", &Out->Node)) {
+    if ((Status = Add (Fdt, Root, "reserved-memory", &Out->Node)) ||
+        (Status = Set (Fdt, Out->Node, "ranges", "", 0))) {
+      return Status;
+    }
+    WriteBe32 (Buffer, Out->SizeCells);
+    if ((Status = Set (Fdt, Out->Node, "#size-cells", Buffer, 4))) {
+      return Status;
+    }
+    WriteBe32 (Buffer, Out->AddressCells);
+    if ((Status = Set (Fdt, Out->Node, "#address-cells", Buffer, 4))) {
+      return Status;
+    }
+  }
+  CellsOf (Fdt, Out->Node, "#address-cells", &Out->AddressCells);
+  CellsOf (Fdt, Out->Node, "#size-cells", &Out->SizeCells);
+  if (Out->AddressCells < 1 || Out->AddressCells > 2 || Out->SizeCells < 1 ||
+      Out->SizeCells > 2) {
+    return DT_BAD_BLOB;
+  }
+  return DT_OK;
+}
+
+// Gets range Index of Node's reg, in Memory's cells. Fails past the last.
+STATIC BOOLEAN
+RegAt (
+  IN CONST UINT8           *Fdt,
+  IN CONST RESERVED_MEMORY *Memory,
+  IN UINTN                  Node,
+  IN UINTN                  Index,
+  OUT UINT64               *Base,
+  OUT UINT64               *Size
+)
+{
+  UINTN      AddressBytes = Memory->AddressCells * 4;
+  UINTN      SizeBytes    = Memory->SizeCells * 4;
+  UINTN      At           = Index * (AddressBytes + SizeBytes);
+  OABL_BYTES Reg;
+
+  if (!Get (Fdt, Node, "reg", &Reg) ||
+      At + AddressBytes + SizeBytes > Reg.Len) {
+    return FALSE;
+  }
+  *Base = ReadCells (Reg.Ptr + At, AddressBytes);
+  *Size = ReadCells (Reg.Ptr + At + AddressBytes, SizeBytes);
+  return TRUE;
+}
+
+// Adds a no-map Prefix@BASE node for the range to /reserved-memory.
+STATIC DT_ERROR
+AddReserved (
+  IN OUT UINT8             *Fdt,
+  IN CONST RESERVED_MEMORY *Memory,
+  IN CONST CHAR8           *Prefix,
+  IN UINT64                 Base,
+  IN UINT64                 Size,
+  OUT UINTN                *Node
+)
+{
+  CHAR8   *Name = UnitName (Prefix, Base);
+  DT_ERROR Status;
+  UINTN    Length;
+  UINT8    Buffer[16];
+
+  if (!Name) {
+    return DT_NO_SPACE;
+  }
+  Status = Add (Fdt, Memory->Node, Name, Node);
+  FreePool (Name);
+  if (Status || (Status = Set (Fdt, *Node, "no-map", "", 0))) {
+    return Status;
+  }
+  Length = PushCells (Buffer, Base, Memory->AddressCells);
+  Length += PushCells (Buffer + Length, Size, Memory->SizeCells);
+  return Set (Fdt, *Node, "reg", Buffer, Length);
+}
+
 DT_ERROR
 DtReserveMemoryNamed (
   IN OUT UINT8   *Fdt,
@@ -677,74 +777,133 @@ DtReserveMemoryNamed (
   OUT BOOLEAN    *Added
 )
 {
-  UINTN      Root;
-  UINTN      ReservedMemory;
-  UINTN      Node;
-  UINTN      AddressBytes;
-  UINTN      SizeBytes;
-  UINTN      Length;
-  UINT32     AddressCells = 2;
-  UINT32     SizeCells    = 1;
-  DT_ERROR   Status;
-  OABL_BYTES Reg;
-  UINT8      Buffer[16];
-  CHAR8     *Name;
+  RESERVED_MEMORY Memory;
+  UINTN           Node;
+  UINT64          RegionBase;
+  UINT64          RegionSize;
+  DT_ERROR        Status;
 
   *Added = FALSE;
-  if (!Usable (Fdt, Capacity, NO_NODE) || !AtPath (Fdt, "/", &Root)) {
+  if (!Usable (Fdt, Capacity, NO_NODE)) {
     return DT_BAD_BLOB;
   }
-  CellsOf (Fdt, Root, "#address-cells", &AddressCells);
-  CellsOf (Fdt, Root, "#size-cells", &SizeCells);
-  if (!AtPath (Fdt, "/reserved-memory", &ReservedMemory)) {
-    if ((Status = Add (Fdt, Root, "reserved-memory", &ReservedMemory)) ||
-        (Status = Set (Fdt, ReservedMemory, "ranges", "", 0))) {
-      return Status;
-    }
-    WriteBe32 (Buffer, SizeCells);
-    if ((Status = Set (Fdt, ReservedMemory, "#size-cells", Buffer, 4))) {
-      return Status;
-    }
-    WriteBe32 (Buffer, AddressCells);
-    if ((Status = Set (Fdt, ReservedMemory, "#address-cells", Buffer, 4))) {
-      return Status;
-    }
+  if ((Status = ReservedMemory (Fdt, &Memory))) {
+    return Status;
   }
-  CellsOf (Fdt, ReservedMemory, "#address-cells", &AddressCells);
-  CellsOf (Fdt, ReservedMemory, "#size-cells", &SizeCells);
-  if (AddressCells < 1 || AddressCells > 2 || SizeCells < 1 || SizeCells > 2) {
-    return DT_BAD_BLOB;
-  }
-  AddressBytes = AddressCells * 4;
-  SizeBytes    = SizeCells * 4;
-  for (INT32 Child = fdt_first_subnode (Fdt, (INT32)ReservedMemory); Child >= 0;
+  for (INT32 Child = fdt_first_subnode (Fdt, (INT32)Memory.Node); Child >= 0;
        Child       = fdt_next_subnode (Fdt, Child)) {
-    if (!Get (Fdt, (UINTN)Child, "reg", &Reg)) {
-      continue;
-    }
-    for (UINTN At = 0; At + AddressBytes + SizeBytes <= Reg.Len;
-         At += AddressBytes + SizeBytes) {
-      UINT64 RegionBase = ReadCells (Reg.Ptr + At, AddressBytes);
-      UINT64 RegionSize = ReadCells (Reg.Ptr + At + AddressBytes, SizeBytes);
+    for (UINTN Index = 0;
+         RegAt (Fdt, &Memory, (UINTN)Child, Index, &RegionBase, &RegionSize);
+         Index++) {
       if (RegionBase <= Base && Base + Size <= RegionBase + RegionSize) {
         return DT_OK;
       }
     }
   }
-  Name = UnitName (Prefix, Base);
-  if (!Name) {
-    return DT_NO_SPACE;
-  }
-  Status = Add (Fdt, ReservedMemory, Name, &Node);
-  FreePool (Name);
-  if (Status || (Status = Set (Fdt, Node, "no-map", "", 0))) {
-    return Status;
-  }
-  Length = PushCells (Buffer, Base, AddressCells);
-  Length += PushCells (Buffer + Length, Size, SizeCells);
-  if ((Status = Set (Fdt, Node, "reg", Buffer, Length))) {
+  if ((Status = AddReserved (Fdt, &Memory, Prefix, Base, Size, &Node))) {
     return Status;
   }
   *Added = TRUE;
+  return DT_OK;
+}
+
+// Whether a node is enabled: no status, "okay" or "ok".
+STATIC BOOLEAN
+Enabled (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Node
+)
+{
+  OABL_BYTES Status;
+
+  // The value's NUL is part of its length.
+  return !Get (Fdt, Node, "status", &Status) ||
+         (Status.Len == 5 && CompareMem (Status.Ptr, "okay", 5) == 0) ||
+         (Status.Len == 3 && CompareMem (Status.Ptr, "ok", 3) == 0);
+}
+
+STATIC BOOLEAN
+IsRamoops (
+  IN CONST UINT8 *Fdt,
+  IN UINTN        Node
+)
+{
+  OABL_BYTES Compatible;
+
+  return Get (Fdt, Node, "compatible", &Compatible) &&
+         Compatible.Len == sizeof ("ramoops") &&
+         CompareMem (Compatible.Ptr, "ramoops", sizeof ("ramoops")) == 0;
+}
+
+DT_ERROR
+DtAddRamoops (
+  IN OUT UINT8   *Fdt,
+  IN UINTN        Capacity,
+  IN UINT64       Base,
+  IN UINT64       Size,
+  IN UINT32       RecordSize,
+  OUT DT_RAMOOPS *Result
+)
+{
+  RESERVED_MEMORY Memory;
+  UINTN           Node;
+  UINT64          RegionBase;
+  UINT64          RegionSize;
+  DT_ERROR        Status;
+  UINT8           Cell[4];
+
+  *Result = DT_RAMOOPS_ADDED;
+  if (!Usable (Fdt, Capacity, NO_NODE)) {
+    return DT_BAD_BLOB;
+  }
+  if ((Status = ReservedMemory (Fdt, &Memory))) {
+    return Status;
+  }
+  for (INT32 Child = fdt_first_subnode (Fdt, (INT32)Memory.Node); Child >= 0;
+       Child       = fdt_next_subnode (Fdt, Child)) {
+    BOOLEAN Ramoops = IsRamoops (Fdt, (UINTN)Child);
+
+    if (!Enabled (Fdt, (UINTN)Child)) {
+      continue;
+    }
+    for (UINTN Index = 0;
+         RegAt (Fdt, &Memory, (UINTN)Child, Index, &RegionBase, &RegionSize);
+         Index++) {
+      if (RegionBase >= Base + Size || Base >= RegionBase + RegionSize) {
+        continue;
+      }
+      if (Ramoops && RegionBase == Base && RegionSize == Size) {
+        *Result = DT_RAMOOPS_PRESENT;
+        return DT_OK;
+      }
+      // The tree's own ramoops node is disabled below.
+      if (!Ramoops) {
+        *Result = DT_RAMOOPS_TAKEN;
+        return DT_OK;
+      }
+    }
+  }
+  // compatible goes in last, so a node that didn't fit is no ramoops node.
+  WriteBe32 (Cell, RecordSize);
+  if ((Status = AddReserved (Fdt, &Memory, "ramoops", Base, Size, &Node)) ||
+      (Status = Set (Fdt, Node, "record-size", Cell, 4)) ||
+      (Status = Set (Fdt, Node, "compatible", "ramoops", sizeof ("ramoops")))) {
+    return Status;
+  }
+  // Linux takes one ramoops node, so turn the tree's own off. A property
+  // added to a node doesn't move the node itself.
+  for (INT32 Child = fdt_first_subnode (Fdt, (INT32)Memory.Node); Child >= 0;
+       Child       = fdt_next_subnode (Fdt, Child)) {
+    if ((UINTN)Child == Node || !IsRamoops (Fdt, (UINTN)Child) ||
+        !Enabled (Fdt, (UINTN)Child)) {
+      continue;
+    }
+    if ((Status = Set (
+           Fdt, (UINTN)Child, "status", "disabled", sizeof ("disabled")
+         ))) {
+      return Status;
+    }
+    *Result = DT_RAMOOPS_REPLACED;
+  }
   return DT_OK;
 }

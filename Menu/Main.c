@@ -19,6 +19,7 @@
 #include "Core/Soc.h"
 #include "Core/UsbHostRegs.h"
 #include "Efi/Abl.h"
+#include "Efi/CrashLog.h"
 #include "Efi/Efi.h"
 #include "Efi/DefaultFiles.h"
 #include "Efi/DisplayHandover.h"
@@ -982,6 +983,8 @@ MainBoot (IN CONST MENU_HOST *Host)
   MENU_HOST_STATE State;
   EFI_STATUS      Status;
 
+  // First, as a boot can write over what Linux left in memory.
+  CrashLogStart (gMenuEfiLog);
   // Again, in case the early start couldn't read misc, before
   // MenuHostState reads the settings.
   SettingsSetUp (gMenuEfiLog);

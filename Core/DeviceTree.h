@@ -194,4 +194,31 @@ DtReserveMemoryNamed (
   OUT BOOLEAN    *Added
 );
 
+typedef enum {
+  DT_RAMOOPS_ADDED,
+  // Added, and the tree's own ramoops nodes were disabled.
+  DT_RAMOOPS_REPLACED,
+  // The tree has this node already.
+  DT_RAMOOPS_PRESENT,
+  // Not added: another region of the tree overlaps the range.
+  DT_RAMOOPS_TAKEN,
+} DT_RAMOOPS;
+
+// Most bytes DtAddRamoops adds to a tree with one ramoops node of its own.
+#define DT_RAMOOPS_ROOM 512
+
+// Adds a ramoops node to /reserved-memory, creating it if needed, so Linux
+// keeps its crash logs in the range, in records of RecordSize bytes. Linux
+// uses only one ramoops node, so any others there are disabled. Result is
+// valid on DT_OK.
+DT_ERROR
+DtAddRamoops (
+  IN OUT UINT8   *Fdt,
+  IN UINTN        Capacity,
+  IN UINT64       Base,
+  IN UINT64       Size,
+  IN UINT32       RecordSize,
+  OUT DT_RAMOOPS *Result
+);
+
 #endif

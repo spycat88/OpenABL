@@ -26,6 +26,7 @@
 #include "Core/PageTable.h"
 #include "Core/Settings.h"
 #include "Core/Soc.h"
+#include "Efi/CrashLog.h"
 #include "Efi/DisplayHandover.h"
 #include "Efi/DtFixup.h"
 #include "Efi/Dxe.h"
@@ -610,8 +611,9 @@ VirtualMapRefuseOnTheseChips (IN LOG_SINK Log)
 // Hypervisor call that stops it logging to the UART.
 #define HYP_DISABLE_UART_LOGGING 0x86000000ull
 
-// XBL's kernel staging region, freed until the image returns.
-STATIC UINT64 mStagingBase, mStagingLen;
+// The parts of XBL's kernel staging region freed until the image returns:
+// below and above the crash log's region in it.
+STATIC CARVEOUTS_REGION mStaging[2];
 
 STATIC VOID
 Reclaim (IN LOG_SINK Log);
@@ -672,21 +674,24 @@ HandoverPrepare (
 VOID
 HandoverBootReturned (IN LOG_SINK Log)
 {
-  EFI_PHYSICAL_ADDRESS Base = mStagingBase;
-  UINT64               Len  = mStagingLen;
-  EFI_STATUS           Status;
+  for (UINTN Index = 0; Index < sizeof (mStaging) / sizeof (*mStaging);
+       Index++) {
+    EFI_PHYSICAL_ADDRESS Base = mStaging[Index].Base;
+    UINT64               Len  = mStaging[Index].Len;
+    EFI_STATUS           Status;
 
-  mStagingBase = mStagingLen = 0;
-  if (Len == 0) {
-    return;
+    mStaging[Index] = (CARVEOUTS_REGION){0};
+    if (Len == 0) {
+      continue;
+    }
+    Status = gBS->AllocatePages (
+      AllocateAddress, EfiReservedMemoryType, (UINTN)(Len / PAGE), &Base
+    );
+    LogPrint (
+      Log, "handover: kernel staging region @0x%llx reserved again: %s",
+      (UINT64)Base, STATUS_STR (Status)
+    );
   }
-  Status = gBS->AllocatePages (
-    AllocateAddress, EfiReservedMemoryType, (UINTN)(Len / PAGE), &Base
-  );
-  LogPrint (
-    Log, "handover: kernel staging region reserved again: %s",
-    STATUS_STR (Status)
-  );
 }
 
 VOID
@@ -736,6 +741,7 @@ HandoverInstallDevicetree (
     return "not a devicetree blob";
   }
   DisplayHandoverKeepSplash (SplashHandOver (Blob.Data, Blob.Len, Log));
+  CrashLogHandOver (Blob.Data, Blob.Len, Log);
   Pages = (Blob.Len + PAGE - 1) / PAGE;
   if (AllocateOutsideCarveouts (EfiACPIReclaimMemory, Pages, &Memory) !=
       EFI_SUCCESS) {
@@ -770,6 +776,15 @@ HandoverDisplayRegion (
 {
   return XblConfigRegion ("Display Reserved", Base, Len) ||
          XblConfigRegion ("Display_Reserved", Base, Len);
+}
+
+BOOLEAN
+HandoverKernelRegion (
+  OUT UINT64 *Base,
+  OUT UINT64 *Len
+)
+{
+  return XblConfigRegion ("Kernel", Base, Len);
 }
 
 // Adds Span as system memory, removing it first if reserved, and allocates
@@ -859,27 +874,43 @@ Reclaim (IN LOG_SINK Log)
   VecFree (&Gcd);
 }
 
-// Frees XBL's kernel staging region ("Kernel") until the image returns.
+// Frees XBL's kernel staging region ("Kernel") until the image returns, all
+// but the crash log's region in it.
 STATIC VOID
 ReleaseKernelStaging (IN LOG_SINK Log)
 {
-  UINT64     Base;
-  UINT64     Len;
-  EFI_STATUS Status;
+  CARVEOUTS_REGION Parts[2] = {0};
+  CARVEOUTS_REGION Keep;
+  UINT64           Base;
+  UINT64           Len;
 
-  mStagingLen = 0;
-  if (!XblConfigRegion ("Kernel", &Base, &Len) || Base == 0) {
+  if (!HandoverKernelRegion (&Base, &Len)) {
     return;
   }
-  // Nothing uses it once an image runs.
-  Status = gBS->FreePages (Base, (UINTN)(Len / PAGE));
-  LogPrint (
-    Log, "handover: release kernel staging region @0x%llx 0x%llx: %s",
-    (UINT64)Base, (UINT64)Len, STATUS_STR (Status)
-  );
-  if (Status == EFI_SUCCESS) {
-    mStagingBase = Base;
-    mStagingLen  = Len;
+  Parts[0] = (CARVEOUTS_REGION){Base, Len};
+  if (CrashLogRegion (&Keep)) {
+    UINT64 KeepEnd = Keep.Base + Keep.Len;
+
+    Parts[0].Len = Keep.Base - Base;
+    Parts[1]     = (CARVEOUTS_REGION){KeepEnd, Base + Len - KeepEnd};
+  }
+  for (UINTN Index = 0; Index < sizeof (Parts) / sizeof (*Parts); Index++) {
+    EFI_STATUS Status;
+
+    mStaging[Index] = (CARVEOUTS_REGION){0};
+    if (Parts[Index].Len == 0) {
+      continue;
+    }
+    // Nothing uses it once an image runs.
+    Status =
+      gBS->FreePages (Parts[Index].Base, (UINTN)(Parts[Index].Len / PAGE));
+    LogPrint (
+      Log, "handover: release kernel staging region @0x%llx 0x%llx: %s",
+      (UINT64)Parts[Index].Base, (UINT64)Parts[Index].Len, STATUS_STR (Status)
+    );
+    if (Status == EFI_SUCCESS) {
+      mStaging[Index] = Parts[Index];
+    }
   }
 }
 

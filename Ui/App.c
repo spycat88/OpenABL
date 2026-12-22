@@ -319,8 +319,8 @@ AppOnUninstalled (
   A->ErrorDetail[0] = 0;
 }
 
-// Opens the device info or the log (already in A->Lines) at line Focus.
-// Back returns to menu item From.
+// Opens the device info or a log (already in A->Lines) at line Focus. Back
+// returns to item From.
 STATIC VOID
 ShowLines (
   IN OUT APP     *A,
@@ -354,9 +354,12 @@ AppOnDeviceInfo (
   ShowLines (A, gStrings->DeviceInfo, ITEM_DEVICE_INFO, 0);
 }
 
-VOID
-AppOnLog (
+// Shows log lines under Title, scrolled to the newest.
+STATIC VOID
+ShowLog (
   IN OUT APP            *A,
+  IN CONST CHAR8        *Title,
+  IN ITEM                From,
   IN CONST CHAR8 *CONST *Lines,
   IN UINTN               Count
 )
@@ -372,7 +375,27 @@ AppOnLog (
     );
   }
   A->LineCount = Count;
-  ShowLines (A, gStrings->Log, ITEM_LOG, Count ? Count - 1 : 0);
+  ShowLines (A, Title, From, Count ? Count - 1 : 0);
+}
+
+VOID
+AppOnLog (
+  IN OUT APP            *A,
+  IN CONST CHAR8 *CONST *Lines,
+  IN UINTN               Count
+)
+{
+  ShowLog (A, gStrings->Log, ITEM_LOG, Lines, Count);
+}
+
+VOID
+AppOnCrashLog (
+  IN OUT APP            *A,
+  IN CONST CHAR8 *CONST *Lines,
+  IN UINTN               Count
+)
+{
+  ShowLog (A, gStrings->DeveloperOptionsCrashLog, ITEM_CRASH_LOG, Lines, Count);
 }
 
 VOID
@@ -890,6 +913,7 @@ AppItemView (
   case ITEM_PANEL_LINES:
   case ITEM_BOOT_LOG:
   case ITEM_SD_DIAGNOSTICS:
+  case ITEM_CRASH_LOG:
   case ITEM_RESET_SETTINGS:
   case ITEM_DEVELOPER_OPTIONS_BACK:
     DeveloperOptionsItemView (A, Item, View);
@@ -990,6 +1014,7 @@ Activate (
   case ITEM_PANEL_LINES:
   case ITEM_BOOT_LOG:
   case ITEM_SD_DIAGNOSTICS:
+  case ITEM_CRASH_LOG:
   case ITEM_RESET_SETTINGS:
   case ITEM_DEVELOPER_OPTIONS_BACK:
     return DeveloperOptionsActivate (A, Item);
@@ -1050,8 +1075,8 @@ UnlockLine (IN CONST APP *A)
 }
 
 // Up and down move through the lines, scrolling the list. Select and Back
-// go back to the menu, except that Select on the bootloader version counts
-// towards unlocking the developer options while they are locked.
+// go back to the item the lines came from, except that Select on the bootloader
+// version counts towards unlocking the developer options while they are locked.
 STATIC COMMAND
 InfoInput (
   IN OUT APP *A,
@@ -1080,7 +1105,8 @@ InfoInput (
     break;
   case INPUT_BACK:
   case INPUT_SELECT:
-    A->Screen    = SCREEN_MENU;
+    A->Screen =
+      A->LinesFrom == ITEM_CRASH_LOG ? SCREEN_DEVELOPER_OPTIONS : SCREEN_MENU;
     A->FocusItem = A->LinesFrom;
     break;
   }

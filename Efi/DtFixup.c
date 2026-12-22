@@ -13,6 +13,7 @@
 #include <Guid/Fdt.h>
 
 #include "Base/Buffer.h"
+#include "Efi/CrashLog.h"
 #include "Efi/DisplayHandover.h"
 #include "Efi/Splash.h"
 
@@ -49,9 +50,10 @@ struct _DT_FIXUP_PROTOCOL {
 STATIC LOG_SINK mLog;
 STATIC BOOLEAN  mInstalled;
 
-// Hands the splash over in the loader's tree on DT_APPLY_FIXUPS and installs
-// it as the devicetree table on DT_INSTALL_TABLE. DT_RESERVE_MEMORY is a
-// no-op: XBL's memory map already keeps the carveouts and display reserved.
+// Hands the splash over and adds the crash log's ramoops node in the
+// loader's tree on DT_APPLY_FIXUPS and installs it as the devicetree table
+// on DT_INSTALL_TABLE. DT_RESERVE_MEMORY is a no-op: XBL's memory map
+// already keeps the carveouts and display reserved.
 STATIC EFI_STATUS EFIAPI
 Fixup (
   IN DT_FIXUP_PROTOCOL *This,
@@ -62,6 +64,7 @@ Fixup (
 {
   UINT8 *Tree = Fdt;
   UINT32 Total;
+  UINTN  Needed;
 
   (VOID)This;
   if (!Tree || !BufferSize || *BufferSize < 8 ||
@@ -72,14 +75,21 @@ Fixup (
   if (Total < FDT_HEADER_SIZE) {
     return EFI_INVALID_PARAMETER;
   }
-  // Nothing here grows the tree, so its own size is room enough.
-  if (*BufferSize < Total) {
-    *BufferSize = Total;
+  // Only the ramoops node grows the tree. Without room for it, the loader
+  // gets the size to call again with.
+  Needed = Total;
+  if (Flags & DT_APPLY_FIXUPS) {
+    Needed += CrashLogTreeRoom ();
+  }
+  if (*BufferSize < Needed || Needed > MAX_UINT32) {
+    *BufferSize = Needed;
     return EFI_BUFFER_TOO_SMALL;
   }
   if (Flags & DT_APPLY_FIXUPS) {
     LogPrint (mLog, "dt-fixup: the loader's devicetree, %u bytes", Total);
-    DisplayHandoverKeepSplash (SplashHandOver (Tree, Total, mLog));
+    WriteBe32 (Tree + 4, (UINT32)Needed);
+    DisplayHandoverKeepSplash (SplashHandOver (Tree, Needed, mLog));
+    CrashLogHandOver (Tree, Needed, mLog);
   }
   if (Flags & DT_INSTALL_TABLE) {
     EFI_STATUS Status = gBS->InstallConfigurationTable (&gFdtTableGuid, Tree);

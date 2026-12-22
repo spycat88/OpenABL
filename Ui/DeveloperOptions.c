@@ -31,6 +31,9 @@ DeveloperOptionsRows (
   Rows[Count++] = (ROW){.Item = ITEM_PANEL_LINES};
   Rows[Count++] = (ROW){.Item = ITEM_BOOT_LOG};
   Rows[Count++] = (ROW){.Item = ITEM_SD_DIAGNOSTICS};
+  if (A->Caps.CrashLog) {
+    Rows[Count++] = (ROW){.Item = ITEM_CRASH_LOG};
+  }
   Rows[Count++] = (ROW){.Item = ITEM_RESET_SETTINGS};
   Rows[Count++] = (ROW){.Item = ITEM_DEVELOPER_OPTIONS_BACK};
   return Count;
@@ -50,6 +53,11 @@ DeveloperOptionsItemView (
   case ITEM_DEVELOPER_OPTIONS:
     View->Icon     = ICON_CPU;
     View->Label    = gStrings->DeveloperOptions;
+    View->Trailing = TRAILING_NAVIGATE;
+    return;
+  case ITEM_CRASH_LOG:
+    View->Icon     = ICON_ALERT;
+    View->Label    = gStrings->DeveloperOptionsCrashLog;
     View->Trailing = TRAILING_NAVIGATE;
     return;
   case ITEM_RESET_SETTINGS:
@@ -115,6 +123,8 @@ DeveloperOptionsActivate (
     A->DeveloperOptionsList = (LIST_STATE){0};
     A->FocusItem            = A->Caps.UsbHost ? ITEM_USB_LIVE : ITEM_QUIESCE;
     return (COMMAND){.Kind = COMMAND_NONE};
+  case ITEM_CRASH_LOG:
+    return (COMMAND){.Kind = COMMAND_CRASH_LOG};
   case ITEM_RESET_SETTINGS:
     // No confirmation: whoever unlocked the developer options knows.
     return (COMMAND){.Kind = COMMAND_RESET_SETTINGS};

@@ -57,6 +57,8 @@ typedef struct _SETTINGS_CAPS {
   BOOLEAN DeviceInfo;
   // The ABL's log can be shown.
   BOOLEAN Log;
+  // Linux crashed and its log is kept (Efi/CrashLog.h).
+  BOOLEAN CrashLog;
   // userdata, or the SD card, can be shared over USB as a drive (fastboot
   // runs, and XBL has the USB device protocol).
   BOOLEAN UsbStorage;

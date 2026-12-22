@@ -1701,7 +1701,7 @@ LinesDraw (IN OUT APP *A)
   RECT    Title;
   RECT    Area;
   LIST    List;
-  BOOLEAN Log   = A->LinesFrom == ITEM_LOG;
+  BOOLEAN Log   = A->LinesFrom != ITEM_DEVICE_INFO;
   float   Size  = Log ? 12.5f : 13.5f;
   float   LineH = ToPx (Log ? 12.5f * 1.3f : 13.5f * 1.4f);
   INT32   Pad   = ToPxInt (10);

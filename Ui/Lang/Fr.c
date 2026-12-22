@@ -70,6 +70,8 @@ CONST LANG_STRINGS gLangFr = {
   .DeveloperOptionsPanelLines    = "Couper l'alimentation de l'écran",
   .DeveloperOptionsBootLog       = "Journal de démarrage à l'écran",
   .DeveloperOptionsSdDiagnostics = "Diagnostic de la carte SD",
+  .DeveloperOptionsCrashLog      = "Journal de plantage du noyau",
+  .DeveloperOptionsCrashLogError = "Le journal de plantage n'a pas pu être lu",
   .DeveloperOptionsReset         = "Réinitialiser les paramètres OpenABL",
   .DeveloperOptionsResetFailed   =
     "Les paramètres n'ont pas pu être réinitialisés",

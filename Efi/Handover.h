@@ -41,7 +41,8 @@ typedef struct _HANDOVER_PREPARE {
 // Called just before an image starts: installs EFI_DT_FIXUP_PROTOCOL, the
 // ESRT, the runtime properties table where the chip needs one and the
 // model's devicetree from Fs unless the image brings its own, and frees
-// XBL's kernel staging region until HandoverBootReturned.
+// XBL's kernel staging region, all but the crash log's region in it, until
+// HandoverBootReturned.
 VOID
 HandoverPrepare (
   IN CONST HANDOVER_PREPARE *Prepare,
@@ -59,9 +60,10 @@ VOID
 HandoverHypUartOff (VOID);
 
 // Installs Dtb as the devicetree table (gFdtTableGuid) in ACPI-reclaim pages
-// with 8 KiB of padding and its splash region pointed at XBL's framebuffer,
-// replacing any table installed earlier. Size and At get the installed blob;
-// returns NULL on success, else a static error string.
+// with 8 KiB of padding, its splash region pointed at XBL's framebuffer and a
+// ramoops node for the crash log's region (Efi/CrashLog.h), replacing any
+// table installed earlier. Size and At get the installed blob; returns NULL
+// on success, else a static error string.
 CONST CHAR8 *
 HandoverInstallDevicetree (
   IN CONST UINT8  *Dtb,
@@ -75,6 +77,14 @@ HandoverInstallDevicetree (
 // "Display_Reserved". The panel may still be scanning it out.
 BOOLEAN
 HandoverDisplayRegion (
+  OUT UINT64 *Base,
+  OUT UINT64 *Len
+);
+
+// Gets the region XBL keeps for the ABL to load Android's kernel to,
+// "Kernel".
+BOOLEAN
+HandoverKernelRegion (
   OUT UINT64 *Base,
   OUT UINT64 *Len
 );

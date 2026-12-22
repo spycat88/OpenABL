@@ -59,7 +59,7 @@ volume buttons*) and Power selects.
 | Off-mode charging | Shows the charger screen when plugged in while powered off. |
 | Display rotation | Auto (from the device model) or fixed at 0, 90, 180 or 270 degrees. |
 | Device model | Selects the devicetree Linux boots with, from the `.dtb` files in `\boot\grub`, `\dtbs`, `\dtbs\qcom`, `\dtb` or `\dtb\qcom`, or the `.dtb` and `.dtbauto` sections of UKIs in `\EFI\Linux`, on the boot source's drives. A boot entry's own devicetree takes precedence. *Firmware default* uses the firmware's own. The list has the devicetrees for the device's chip; *Show all device trees*, there when others were left out, lists those too. |
-| Developer options | Hidden until unlocked by selecting *Bootloader* in *Device info* seven times. Opens a list of developer switches, all off by default: *Live USB host* (start USB host without a restart, where supported), *Park display* and *Panel lines off* (switch the display, or also its backlight and supplies, off at hand-over), *Boot log on screen* (show the boot's steps on screen and leave them there when the image starts), *SD card diagnostics* (log the SD slot's state around the SD card fixes), and *Reset OpenABL settings*, which deletes every setting OpenABL saved in misc, the device model too, and restarts into the bootloader with the defaults, without asking. |
+| Developer options | Hidden until unlocked by selecting *Bootloader* in *Device info* seven times. Opens a list of developer switches, all off by default: *Live USB host* (start USB host without a restart, where supported), *Park display* and *Panel lines off* (switch the display, or also its backlight and supplies, off at hand-over), *Boot log on screen* (show the boot's steps on screen and leave them there when the image starts), *SD card diagnostics* (log the SD slot's state around the SD card fixes), *Kernel crash log* (shows the end of Linux's log from its last crash; only there after one, see `Linux/crash-log.md`), and *Reset OpenABL settings*, which deletes every setting OpenABL saved in misc, the device model too, and restarts into the bootloader with the defaults, without asking. |
 | USB storage | Shares internal storage's userdata partition, or the whole SD card, with a computer over USB, as a drive, until a key is pressed. With both there, a list asks which. With the developer options on, the list also offers each LUN of internal storage, whole: writing to one can leave the device unable to boot. Fastboot is off meanwhile. Eject the drive on the computer before stopping; a key pressed before that only warns, and a second one stops anyway. When userdata holds a disk image with a 512-byte GPT, the computer sees 512-byte sectors and finds the image's partitions; otherwise it sees userdata's file system as it is. Windows can't read Linux's or Android's file systems and offers to format the drive, which would erase it. Shown when fastboot runs and userdata or an SD card is found. |
 | Log | Shows the ABL's and the menu's log. `fastboot oem log` prints the same log on the computer. |
 | Device info | Shows the chip, platform, PMICs, memory, storage, panel and firmware versions. |
@@ -118,8 +118,11 @@ timeouts apply, and `LoaderConfigTimeoutOneShot` is left for it.
   and the [Boot Loader Interface](https://systemd.io/BOOT_LOADER_INTERFACE/)
   variables are set. Linux reaches the UEFI variables only through its
   QSEECOM driver (`qcom_qseecom_uefisecapp`), which needs the SoC on
-  `qcom_scm`'s allowlist; the kernel patch in `Linux/` adds OpenABL's
+  `qcom_scm`'s allowlist; a kernel patch in `Linux/` adds OpenABL's
   chipsets.
+- Linux gets a pstore (ramoops) region for its crash logs, added to the
+  devicetree. After a crash, *Developer options* shows the log.
+  `Linux/crash-log.md` says what the kernel needs for it.
 - Linux finds the ABL's version in the ESRT:
   `/sys/firmware/efi/esrt/entries/entry0/fw_version` (major << 16 | minor),
   and the last update's result in `last_attempt_version` and
@@ -269,5 +272,5 @@ device's flat build.
 
 GPL-3.0-or-later (`LICENSE`), Copyright (C) 2026-present Open Handheld
 Collective. `Abl/` adds a permission to link with Qualcomm's ABL and the
-kernel patch in `Linux/` is GPL-2.0-only; `LICENSES.md` says why and lists
+kernel patches in `Linux/` are GPL-2.0-only; `LICENSES.md` says why and lists
 the third-party components, whose licence texts are in `LICENSES/`.

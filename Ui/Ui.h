@@ -57,6 +57,7 @@ typedef enum {
   COMMAND_UNINSTALL_CFW,
   COMMAND_DEVICE_INFO,
   COMMAND_LOG,
+  COMMAND_CRASH_LOG,         // Linux's last crash log
   COMMAND_OPEN_MENU,         // leave Boot entries before a boot for the menu
   COMMAND_RESET_SETTINGS,    // deletes every setting, then restarts
   COMMAND_USB_STORAGE_START, // shares Arg, a USB_TARGET, over USB
@@ -156,6 +157,7 @@ typedef enum {
   ITEM_PANEL_LINES,
   ITEM_BOOT_LOG,
   ITEM_SD_DIAGNOSTICS,
+  ITEM_CRASH_LOG, // shown after Linux crashed
   ITEM_RESET_SETTINGS,
   ITEM_DEVELOPER_OPTIONS_BACK, // leaves the developer options
   ITEM_POWER_OFF,
@@ -190,7 +192,7 @@ typedef enum {
   SCREEN_CONFIRM,
   SCREEN_BOOTING,
   SCREEN_ERROR,
-  SCREEN_LINES,        // the device info, or the log
+  SCREEN_LINES,        // the device info, or a log
   SCREEN_UNINSTALLING, // while Linux is removed; takes no input
   SCREEN_RESTARTING,   // into recovery after an uninstall; takes no input
   SCREEN_USB_STORAGE,  // while a drive is shared over USB
@@ -254,7 +256,7 @@ typedef struct _USB_STORAGE_VIEW {
 #define MAX_USB_TARGETS (2 + SETTINGS_MAX_LUNS)
 
 typedef struct _TEXT_LINE {
-  CONST CHAR8 *Label; // "" for a bare line (the log)
+  CONST CHAR8 *Label; // "" for a bare line (a log)
   CHAR8        Value[256];
 } TEXT_LINE;
 
@@ -298,8 +300,8 @@ typedef struct _APP {
   // Rows: each language in LANG_LIST order, then "Back".
   LIST_STATE LanguageList;
 
-  // The device info or the log. LinesFrom is the menu item it was opened
-  // from, focused again on the way back.
+  // The device info, the log or Linux's crash log. LinesFrom is the item it
+  // was opened from, focused again on the way back.
   TEXT_LINE    Lines[MAX_LINES];
   UINTN        LineCount;
   CONST CHAR8 *LinesTitle;
@@ -458,6 +460,14 @@ AppOnDeviceInfo (
 // Shows the log scrolled to the newest line, keeping the newest that fit.
 VOID
 AppOnLog (
+  IN OUT APP            *A,
+  IN CONST CHAR8 *CONST *Lines,
+  IN UINTN               Count
+);
+
+// The same for Linux's last crash log.
+VOID
+AppOnCrashLog (
   IN OUT APP            *A,
   IN CONST CHAR8 *CONST *Lines,
   IN UINTN               Count

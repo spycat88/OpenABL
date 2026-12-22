@@ -5,8 +5,9 @@
 
 /**
   DtFixup - EFI_DT_FIXUP_PROTOCOL (U-Boot's), which systemd-boot and GRUB
-  2.12 and later call with the devicetree they load. The fix-up is the splash
-  hand-over of Efi/Splash.h, ported from Propeller's display.rs.
+  2.12 and later call with the devicetree they load. The fix-ups are the
+  splash hand-over of Efi/Splash.h, ported from Propeller's display.rs, and
+  the crash log's ramoops node (Efi/CrashLog.h).
 */
 
 #ifndef __EFI_DT_FIXUP_H__

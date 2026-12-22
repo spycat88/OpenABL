@@ -19,7 +19,7 @@ GPL-3.0-or-later, with two differences:
   `LICENSES/GPL-3.0-linking-source-exception.txt`. It allows that combination
   only and still requires its source. The edk2 changes the patch backports
   stay BSD-2-Clause-Patent, and the code the patch changes keeps its licence.
-- `Linux/`: the kernel patch is GPL-2.0-only, the Linux kernel's licence.
+- `Linux/`: the kernel patches are GPL-2.0-only, the Linux kernel's licence.
 
 ## Third-party parts in this repository
 

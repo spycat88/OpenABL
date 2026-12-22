@@ -17,6 +17,7 @@
 #include "Core/SysInfoText.h"
 #include "Core/UsbHostRegs.h"
 #include "Efi/Abl.h"
+#include "Efi/CrashLog.h"
 #include "Efi/Efi.h"
 #include "Efi/DefaultFiles.h"
 #include "Efi/Display.h"
@@ -72,6 +73,7 @@ MenuCapsOf (IN CONST MENU_HOST_STATE *State)
     .AlternateSlot = (State->Flags & OPENABL_MENU_STATE_ALTERNATE_SLOT) != 0,
     .DeviceInfo    = TRUE,
     .Log           = TRUE,
+    .CrashLog      = CrashLogKept (),
   };
 }
 
@@ -829,14 +831,14 @@ DeviceInfo (
   return List.Count;
 }
 
-// Log screen
+// Log screens
 
 // The ABL keeps the last 32 KiB of its log.
 #define LOG_MAX   (32u << 10)
 #define LOG_LINES 400
 
-// Splits the log into its newest LOG_LINES non-blank lines. The first may
-// be cut short by the ABL's buffer. Returns the number of lines.
+// Splits a log into its newest LOG_LINES non-blank lines. The first may be
+// cut short by the ABL's buffer. Returns the number of lines.
 STATIC UINTN
 LogLines (
   IN CONST OABL_BUFFER *Raw,
@@ -874,6 +876,28 @@ LogLines (
   }
   FreePool (Text);
   return Count;
+}
+
+// Shows Raw through Show, which copies the lines.
+STATIC VOID
+ShowLog (
+  IN CONST OABL_BUFFER *Raw,
+  IN VOID (*Show) (
+    IN OUT APP            *A,
+    IN CONST CHAR8 *CONST *Lines,
+    IN UINTN               Count
+  )
+)
+{
+  CHAR8 **Lines = AllocateZeroArray (LOG_LINES, sizeof (*Lines));
+  UINTN   Count = Lines ? LogLines (Raw, Lines) : 0;
+
+  MenuLog ("log: %llu lines", (UINT64)Count);
+  Show (&mApp, (CONST CHAR8 *CONST *)Lines, Count);
+  for (UINTN Index = 0; Index < Count; Index++) {
+    FreePool (Lines[Index]);
+  }
+  FreePool (Lines);
 }
 
 // Commands
@@ -1289,21 +1313,23 @@ RunCommand (
     break;
   }
   case COMMAND_LOG: {
-    OABL_BUFFER Raw   = {0};
-    CHAR8     **Lines = AllocateZeroArray (LOG_LINES, sizeof (*Lines));
-    UINTN       Count = 0;
+    OABL_BUFFER Raw = {0};
 
     AblConsoleRead (LOG_MAX, &Raw);
-    if (Lines) {
-      Count = LogLines (&Raw, Lines);
-    }
+    ShowLog (&Raw, AppOnLog);
     BufferFree (&Raw);
-    MenuLog ("log: %llu lines", (UINT64)Count);
-    AppOnLog (&mApp, (CONST CHAR8 *CONST *)Lines, Count);
-    for (UINTN Index = 0; Index < Count; Index++) {
-      FreePool (Lines[Index]);
+    break;
+  }
+  case COMMAND_CRASH_LOG: {
+    OABL_BUFFER Raw;
+
+    if (!CrashLogRead (&Raw)) {
+      MenuLog ("crash-log: the crash kept can't be read");
+      AppOnFailed (&mApp, gStrings->DeveloperOptionsCrashLogError);
+      break;
     }
-    FreePool (Lines);
+    ShowLog (&Raw, AppOnCrashLog);
+    BufferFree (&Raw);
     break;
   }
   case COMMAND_DEVICE_INFO: {
