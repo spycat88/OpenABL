@@ -57,8 +57,10 @@ If it isn't there:
 - *Log* in the menu, or `fastboot oem log`, has lines that start with
   `crash-log:`. They give the region's address, whether it held a crash, and
   whether the region was added to the devicetree.
-- `region @0x..., no crash` after a crash means that the memory lost its
-  contents in the reset, or that Linux saved nothing.
+- `region @0x..., no crash` after a crash also says how many zones Linux set
+  up. With `4 of 4` the memory kept its contents, so Linux saved nothing.
+  With `0 of 4` the memory lost its contents in the reset, or Linux's driver
+  didn't start; `dmesg` tells which.
 
 In Linux, the files are `/sys/fs/pstore/dmesg-ramoops-*`. systemd-pstore
 moves them to `/var/lib/systemd/pstore` at boot. OpenABL's copy isn't

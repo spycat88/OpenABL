@@ -70,6 +70,12 @@ CrashLogParse (
 CONST UINT8 *
 CrashLogLatest (IN CONST UINT8 *Zones);
 
+// Counts the CRASH_LOG_LINUX_ZONES at Zones that have Linux's signature.
+// Linux puts it in all of them when its driver starts, so with none either it
+// didn't start or the memory lost its contents.
+UINTN
+CrashLogSigned (IN CONST UINT8 *Zones);
+
 // Copies zone From, which holds a crash, to zone To. The signature goes in
 // last, so a copy that was cut short doesn't count as a crash.
 VOID

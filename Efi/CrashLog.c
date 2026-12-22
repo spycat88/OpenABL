@@ -136,7 +136,16 @@ CrashLogStart (IN LOG_SINK Log)
       (UINT64)Record.Text.Len, Record.Compressed ? " compressed" : ""
     );
   } else {
-    LogPrint (Log, "crash-log: region @0x%llx, no crash", (UINT64)mBase);
+    CONST UINT8 *Zones = (CONST UINT8 *)(UINTN)mBase;
+
+    // Tells a crash that Linux didn't save from memory that was lost.
+    LogPrint (
+      Log,
+      "crash-log: region @0x%llx, no crash, %llu of %u zones set up by Linux, "
+      "starts %08x %08x %08x",
+      (UINT64)mBase, (UINT64)CrashLogSigned (Zones), CRASH_LOG_LINUX_ZONES,
+      ReadLe32 (Zones), ReadLe32 (Zones + 4), ReadLe32 (Zones + 8)
+    );
   }
 }
 

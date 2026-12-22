@@ -134,6 +134,19 @@ CrashLogLatest (IN CONST UINT8 *Zones)
   return Latest;
 }
 
+UINTN
+CrashLogSigned (IN CONST UINT8 *Zones)
+{
+  UINTN Signed = 0;
+
+  for (UINTN Index = 0; Index < CRASH_LOG_LINUX_ZONES; Index++) {
+    if (ReadLe32 (Zones + Index * CRASH_LOG_ZONE_SIZE) == ZONE_SIGNATURE) {
+      Signed++;
+    }
+  }
+  return Signed;
+}
+
 VOID
 CrashLogCopy (
   OUT UINT8      *To,
