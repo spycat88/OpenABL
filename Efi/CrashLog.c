@@ -89,6 +89,107 @@ WriteBack (
 #endif
 }
 
+// Diagnostic: finds out which memory keeps its contents across a reset. Each
+// start checks the page of marks the last one left at each place, then writes
+// it again. The places in free memory stay reserved, so Linux doesn't use them.
+
+#define PROBE_WORDS (PAGE / sizeof (UINT64))
+#define PROBE_MARK  0x4f41424c50524f42ull
+// Marks are this far apart below and above 4 GiB.
+#define PROBE_STEP_LOW  (128ull << 20)
+#define PROBE_STEP_HIGH (1024ull << 20)
+// What is reserved for a page of marks: UEFI's unit for reserved memory.
+#define PROBE_PAGES (CRASH_LOG_ALIGN / PAGE)
+
+// Checks the marks at Base, logs what is left of them and writes them again.
+STATIC VOID
+ProbeAt (
+  IN UINT64       Base,
+  IN CONST CHAR8 *Where,
+  IN LOG_SINK     Log
+)
+{
+  volatile UINT64 *Words = (volatile UINT64 *)(UINTN)Base;
+  UINT64           First = Words[0];
+  UINT32           Same  = 0;
+  UINT32           Zero  = 0;
+
+  for (UINTN Index = 0; Index < PROBE_WORDS; Index++) {
+    UINT64 Word = Words[Index];
+
+    if (Word == (PROBE_MARK ^ (Base + Index))) {
+      Same++;
+    } else if (Word == 0) {
+      Zero++;
+    }
+  }
+  LogPrint (
+    Log, "crash-probe: %s @0x%llx: %u kept, %u zero of %u, first %016llx",
+    Where, (UINT64)Base, Same, Zero, (UINT32)PROBE_WORDS, (UINT64)First
+  );
+  for (UINTN Index = 0; Index < PROBE_WORDS; Index++) {
+    Words[Index] = PROBE_MARK ^ (Base + Index);
+  }
+  WriteBack ((CONST UINT8 *)(UINTN)Base, PAGE);
+}
+
+// Whether [Base, Base + CRASH_LOG_ALIGN) is clear of Table's carveouts, which
+// the CPU may not be allowed to touch.
+STATIC BOOLEAN
+ProbeClear (
+  IN CONST CARVEOUTS_TABLE *Table,
+  IN UINT64                 Base
+)
+{
+  for (UINTN Index = 0; Index < Table->Count; Index++) {
+    CONST CARVEOUTS_REGION *Region = &Table->Regions[Index];
+
+    if (Base < Region->Base + Region->Len &&
+        Region->Base < Base + CRASH_LOG_ALIGN) {
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+// Probes free memory, only on a chip whose carveouts are known.
+STATIC VOID
+ProbeFree (IN LOG_SINK Log)
+{
+  CONST CARVEOUTS_TABLE *Table = SocCarveouts (QuirksChipId ());
+  UINTN                  Count;
+  UINTN                  DescriptorSize;
+  UINT8                 *Map;
+
+  if (!Table || !(Map = MemoryMapGet (&Count, &DescriptorSize))) {
+    LogLine (Log, "crash-probe: free memory not probed");
+    return;
+  }
+  for (UINTN Index = 0; Index < Count; Index++) {
+    CONST EFI_MEMORY_DESCRIPTOR *Descriptor =
+      MEMORY_MAP_AT (Map, DescriptorSize, Index);
+    UINT64 Start = Descriptor->PhysicalStart;
+    UINT64 End   = Start + Descriptor->NumberOfPages * PAGE;
+    UINT64 Step  = Start < (4ull << 30) ? PROBE_STEP_LOW : PROBE_STEP_HIGH;
+
+    if (Descriptor->Type != EfiConventionalMemory) {
+      continue;
+    }
+    for (UINT64 Base = (Start + Step - 1) / Step * Step;
+         Base + CRASH_LOG_ALIGN <= End; Base += Step) {
+      EFI_PHYSICAL_ADDRESS At = Base;
+
+      if (ProbeClear (Table, Base) &&
+          gBS->AllocatePages (
+            AllocateAddress, EfiReservedMemoryType, (UINTN)PROBE_PAGES, &At
+          ) == EFI_SUCCESS) {
+        ProbeAt (Base, "free memory", Log);
+      }
+    }
+  }
+  FreePool (Map);
+}
+
 VOID
 CrashLogStart (IN LOG_SINK Log)
 {
@@ -146,7 +247,11 @@ CrashLogStart (IN LOG_SINK Log)
       (UINT64)mBase, (UINT64)CrashLogSigned (Zones), CRASH_LOG_LINUX_ZONES,
       ReadLe32 (Zones), ReadLe32 (Zones + 4), ReadLe32 (Zones + 8)
     );
+    // Linux doesn't know of OpenABL's zone, and it holds nothing now.
+    ProbeAt (mBase + CRASH_LOG_LINUX_SIZE + PAGE, "crash region", Log);
+    ProbeAt (mBase + CRASH_LOG_REGION_SIZE - PAGE, "crash region", Log);
   }
+  ProbeFree (Log);
 }
 
 BOOLEAN
